@@ -26,11 +26,14 @@ if (NOT SKBUILD)
   after editing C++ files.")
 endif()
 
+option(USE_SYSTEM_SUITESPARSE "Use system-installed SuiteSparse instead of the bundled submodule" OFF)
+
 #  Check if submodules have been checked out, or fail early
-if (NOT IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/ext/suitesparse-metis-for-windows/cmake")
+if (NOT USE_SYSTEM_SUITESPARSE AND NOT IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/ext/suitesparse-metis-for-windows/cmake")
   message(FATAL_ERROR "The dependencies are missing! "
     "You probably did not clone the project with --recursive. It is possible to recover "
-    "by invoking\n$ git submodule update --init --recursive")
+    "by invoking\n$ git submodule update --init --recursive\n"
+    "Or, to use a system-provided SuiteSparse, pass -DUSE_SYSTEM_SUITESPARSE=ON.")
 endif()
 
 if (SKBUILD)
@@ -71,9 +74,13 @@ list(APPEND CMAKE_PREFIX_PATH "${_tmp_dir}")
 find_package(nanobind CONFIG REQUIRED)
 
 # CHOLMOD package
-add_subdirectory(ext/suitesparse-metis-for-windows)
-include_directories("${suitesparseconfig_SOURCE_DIR}")
-include_directories("${CHOLMOD_SOURCE_DIR}/Include")
+if (USE_SYSTEM_SUITESPARSE)
+  find_package(CHOLMOD REQUIRED)
+else()
+  add_subdirectory(ext/suitesparse-metis-for-windows)
+  include_directories("${suitesparseconfig_SOURCE_DIR}")
+  include_directories("${CHOLMOD_SOURCE_DIR}/Include")
+endif()
 
 nanobind_add_module(
     _cholespy_core
@@ -88,9 +95,15 @@ nanobind_add_module(
     src/docstr.h               src/main.cpp)
 
 set_property(TARGET _cholespy_core PROPERTY POSITION_INDEPENDENT_CODE ON)
-set_property(TARGET metis PROPERTY POSITION_INDEPENDENT_CODE ON)
+if (NOT USE_SYSTEM_SUITESPARSE)
+  set_property(TARGET metis PROPERTY POSITION_INDEPENDENT_CODE ON)
+endif()
 target_compile_features(_cholespy_core PRIVATE cxx_std_17)
-target_link_libraries(_cholespy_core PUBLIC cholmod)
+if (USE_SYSTEM_SUITESPARSE)
+  target_link_libraries(_cholespy_core PUBLIC SuiteSparse::CHOLMOD)
+else()
+  target_link_libraries(_cholespy_core PUBLIC cholmod)
+endif()
 
 target_compile_definitions(_cholespy_core PRIVATE VERSION_INFO=${PROJECT_VERSION})
 
